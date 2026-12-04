@@ -252,12 +252,28 @@ struct PGMIndex<K, Epsilon, EpsilonRecursive, Floating>::Segment {
      * @return the approximate position of the specified key
      */
     inline size_t operator()(const K &k) const {
+#if SIZE_MAX < UINT64_MAX
+        // 32-bit targets: a key below this segment's first key makes the estimate far
+        // larger than a 32-bit size_t, and converting such a double straight to size_t
+        // is undefined (ARM saturates, x86 wraps). Evaluate in 64 bits as a 64-bit
+        // machine does, then saturate; every caller clamps the result to the next
+        // segment's intercept, so the outcome matches the 64-bit build.
+        double v;
+        if constexpr (std::is_same_v<K, int64_t> || std::is_same_v<K, int32_t>)
+            v = slope * double(std::make_unsigned_t<K>(k) - key);
+        else
+            v = slope * double(k - key);
+        const uint64_t pos = v <= 0 ? 0 : v >= 18446744073709551616.0 ? UINT64_MAX : uint64_t(v);
+        const uint64_t sum = pos > UINT64_MAX - intercept ? UINT64_MAX : pos + intercept;
+        return sum > SIZE_MAX ? SIZE_MAX : size_t(sum);
+#else
         size_t pos;
         if constexpr (std::is_same_v<K, int64_t> || std::is_same_v<K, int32_t>)
             pos = size_t(slope * double(std::make_unsigned_t<K>(k) - key));
         else
             pos = size_t(slope * double(k - key));
         return pos + intercept;
+#endif
     }
 };
 
