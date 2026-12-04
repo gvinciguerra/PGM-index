@@ -101,6 +101,35 @@ TEMPLATE_TEST_CASE_SIG("PGM-index", "",
     test_index(index, data);
 }
 
+TEMPLATE_TEST_CASE_SIG("PGM-index with absent keys", "",
+                       ((typename T, size_t E1, size_t E2), T, E1, E2),
+                       (uint64_t, 32, 4), (uint64_t, 64, 16), (int64_t, 32, 4), (uint32_t, 32, 4)) {
+    // Queries that are not in the data, spread over the whole key range. A query that falls
+    // just below a segment's first key makes the segment's estimate wrap around; this must
+    // not depend on the width of size_t.
+    // Clustered keys: dense runs far apart, so segments have steep slopes and a query just
+    // below a segment's first key gives an estimate far beyond 2^32.
+    std::mt19937_64 gen(7);
+    std::vector<T> data;
+    std::uniform_int_distribution<T> start(std::numeric_limits<T>::lowest(), std::numeric_limits<T>::max() - 100000);
+    for (auto c = 0; c < 1000; ++c) {
+        T s = start(gen);
+        for (T j = 0; j < 1000; ++j)
+            data.push_back(s + 7 * j);
+    }
+    std::sort(data.begin(), data.end());
+    data.erase(std::unique(data.begin(), data.end()), data.end());
+    pgm::PGMIndex<T, E1, E2> index(data.begin(), data.end());
+    std::uniform_int_distribution<T> dist(std::numeric_limits<T>::lowest(), std::numeric_limits<T>::max());
+    for (auto i = 0; i < 200000; ++i) {
+        auto q = dist(gen);
+        auto range = index.search(q);
+        auto expected = std::lower_bound(data.begin(), data.end(), q);
+        REQUIRE(range.lo <= size_t(expected - data.begin()));
+        REQUIRE(size_t(expected - data.begin()) <= range.hi);
+    }
+}
+
 TEMPLATE_TEST_CASE_SIG("Compressed PGM-index", "", ((size_t E), E), 8, 32, 128) {
     auto data = generate_data<uint32_t>(2000000);
     pgm::CompressedPGMIndex<uint32_t, E> index(data);

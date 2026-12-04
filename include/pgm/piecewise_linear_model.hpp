@@ -34,12 +34,22 @@
 #define omp_get_max_threads() 1
 #endif
 
+#ifndef __SIZEOF_INT128__
+#include "int128_compat.hpp"
+#endif
+
 namespace pgm::internal {
+
+#ifdef __SIZEOF_INT128__
+using Wide128 = __int128;
+#else
+using Wide128 = Int128;  // 32-bit targets: exact software type, see int128_compat.hpp
+#endif
 
 template<typename T>
 using LargeSigned = typename std::conditional_t<std::is_floating_point_v<T>,
                                                 long double,
-                                                std::conditional_t<(sizeof(T) < 8), int64_t, __int128>>;
+                                                std::conditional_t<(sizeof(T) < 8), int64_t, Wide128>>;
 
 template<typename X, typename Y>
 class OptimalPiecewiseLinearModel {
